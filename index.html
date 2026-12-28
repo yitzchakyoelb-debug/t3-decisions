@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>מחכה לך</title><style>
+:root{color-scheme:light dark;--bg:light-dark(#fcfcfc,#000);--fg:light-dark(#1d1e20,#f1f3f7);--dim:light-dark(#63656a,#a3a3a3);--line:light-dark(#e4e4e7,#2a2a2d);--link:light-dark(#0b5fb0,#7db8f5);--stop:light-dark(#b3261e,#ff9a8f)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 "Segoe UI",Arial,sans-serif}
+main{max-width:680px;margin:auto;padding:20px 20px 80px}header{display:flex;align-items:baseline;gap:12px}
+h1{font-size:24px;margin:0;flex:1}summary{font-size:14px;color:var(--dim);margin:24px 0 0;font-weight:600;cursor:pointer;padding:4px 0}summary:focus-visible{outline:2px solid var(--link)}
+button{font:inherit;color:inherit;background:none;border:0;padding:4px 0;cursor:pointer;text-align:start}
+button:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:3px}
+#info{color:var(--dim);font-size:13px;margin:4px 0 0}#err{color:var(--stop);font-size:14px}
+ul{list-style:none;margin:0;padding:0}li{padding:14px 0;border-bottom:1px solid var(--line)}
+.q{font-size:17px;font-weight:600;line-height:1.4;margin:0;overflow-wrap:anywhere}.stop{color:var(--stop)}
+.r{margin:4px 0 0;color:var(--dim)}.f{display:flex;gap:18px;align-items:baseline;margin-top:6px;font-size:14px}
+.go{color:var(--link);flex:1;min-width:0}.go:hover,.s:hover{text-decoration:underline}.s{color:var(--dim);white-space:nowrap}
+.a{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.a button{border:1px solid var(--line);border-radius:6px;padding:4px 14px;font-size:15px}.a button:hover{border-color:var(--link)}.a button[aria-pressed=true]{border-color:var(--link);color:var(--link);font-weight:600}
+.a .send{background:var(--link);color:var(--bg);border-color:var(--link);font-weight:600}.a textarea{flex:1 1 100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--dim);border-radius:6px;padding:8px;min-height:64px;resize:vertical}.done{color:var(--dim);font-size:14px;margin:6px 0 0}
+.also{font-size:13px;color:var(--dim);margin:2px 0 0}
+#undo{position:fixed;inset:auto 0 0;background:var(--fg);color:var(--bg);padding:10px 20px;display:flex;gap:16px;justify-content:center}#undo[hidden]{display:none}#undo button{text-decoration:underline}
+</style></head><body><main><header><h1 id="h">טוען…</h1><button class="s" id="refresh" title="Claude קורא רק שיחות שהשתנו ולא סימנו בעצמן. משתמש במכסה שלך.">סריקת AI</button></header>
+<p id="info" role="status"></p><p id="err" role="alert"></p><div id="list"></div></main>
+<div id="undo" hidden><span id="ut"></span><button id="ub">בטל</button></div>
+<script>
+const $=i=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null){e.textContent=x;e.dir='auto'}return e};
+const post=async(u,b={})=>{const r=await fetch(u,{method:'POST',headers:{'X-Decisions':'1'},body:JSON.stringify(b)});if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'הפעולה לא הצליחה');return r};
+const act=f=>async()=>{try{await f()}catch(e){$('err').textContent=e.message||'הפעולה לא הצליחה'}};
+function age(at){const m=Math.max(0,(Date.now()-new Date(at))/6e4|0);return m<2?'עכשיו':m<60?`לפני ${m} דק׳`:m<120?'לפני שעה':m<1440?`לפני ${m/60|0} שעות`:m<2880?'אתמול':`לפני ${m/1440|0} ימים`}
+const SECTIONS=[['urgent','דחוף',true],['decision','החלטות',true],['action','לבדוק או לעשות',false],['guess','אולי מחכה לך',true],['later','אפשר לחכות',false],['maybe','אולי כבר ענית',false]];
+const group=i=>i.when=='urgent'?'urgent':i.when=='later'?'later':i.when=='maybe_answered'?'maybe':i.kind;
+let timer,last='';
+async function mark(i,action){await post('/mark',{id:i.id,action});await load();$('ut').textContent=action=='done'?'סומן כטופל':'יחזור מחר ב־8:00';$('undo').hidden=false;$('ub').onclick=act(async()=>{await post('/mark',{id:i.id,action:'undo'});$('undo').hidden=true;await load()});clearTimeout(timer);timer=setTimeout(()=>$('undo').hidden=true,8000)}
+// Answers live here until T3 opens. T3 only fills the message box: the owner reads it and presses Enter.
+const answers={},opened={};let items=[],removed=[],finished=[];
+const siblings=i=>items.filter(x=>x.thread.id==i.thread.id&&x.kind!='blocked');
+const compose=x=>x.length==1?`לגבי: ${x[0].question}\n\nהתשובה שלי: ${answers[x[0].id].text.trim()}`:'התשובות שלי:\n\n'+x.map((i,n)=>`${n+1}. ${i.question}\nתשובה: ${answers[i.id].text.trim()}`).join('\n\n');
+const ready=i=>siblings(i).filter(x=>answers[x.id]?.text.trim());
+const openIt=i=>act(async()=>{const x=ready(i);if(!x.length)return;$('err').textContent='';await post('/open',{thread:i.thread.id,answer:compose(x)});for(const k of x)opened[k.id]=1;draw(true)})();
+const remind=i=>`אני צריך רענון לפני שאני מחליט: ${i.question}
+
+תסביר לי בקצרה ובמילים פשוטות, כאילו לא קראתי את השיחה:
+1. על מה מדובר ולמה זה עלה.
+2. מה יקרה אם אאשר ומה יקרה אם לא, ומה הסיכון בכל אחד.
+3. מה אתה ממליץ ולמה, ועד מתי צריך להחליט.
+
+זו לא תשובה ולא אישור. אל תבצע כלום בעניין הזה עד שאחליט. בסוף ההודעה תרשום שוב את כל מה שמחכה לי בשיחה הזו.`;
+function answerBox(i){const box=el('div','a'),mine=answers[i.id],choice=/\?/.test(i.question)?[['כן',/^כן/.test(i.recommendation||'')?'כן, לפי ההמלצה.':'כן.'],['לא','לא.']]:[['בוצע','בוצע.']];
+if(i.recommendation&&!/^כן/.test(i.recommendation))choice.unshift(['לפי ההמלצה','לפי ההמלצה: '+i.recommendation]);
+const pick=(k,text)=>{answers[i.id]={k,text};delete opened[i.id];if(k!='אחר'&&siblings(i).length==1)return openIt(i);draw(true);if(k=='אחר')document.getElementById('t-'+i.id)?.focus()};
+for(const[t,text]of choice){const b=el('button','',t);b.setAttribute('aria-pressed',mine?.k==t);b.onclick=()=>mine?.k==t&&siblings(i).length>1?(delete answers[i.id],draw(true)):pick(t,text);box.append(b)}
+const o=el('button','','תשובה אחרת');o.setAttribute('aria-pressed',mine?.k=='אחר');o.onclick=()=>mine?.k=='אחר'?(delete answers[i.id],draw(true)):pick('אחר','');box.append(o);
+const h=el('button','','תזכיר לי');h.title='פותח את השיחה עם בקשה להסבר על ההחלטה. גם כאן רק אתה שולח.';h.onclick=act(async()=>{await post('/open',{thread:i.thread.id,answer:remind(i)});opened[i.id]=2;draw(true)});box.append(h);
+if(mine?.k=='אחר'){const t=el('textarea');t.id='t-'+i.id;t.dir='auto';t.maxLength=1500;t.value=mine.text;t.setAttribute('aria-label','התשובה שלך');t.placeholder='Enter פותח את השיחה עם התשובה';t.oninput=()=>{mine.text=t.value;delete opened[i.id]};t.onkeydown=e=>{if(e.key=='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();openIt(i)}};box.append(t)}
+if(mine&&(mine.k=='אחר'||siblings(i).length>1)){const n=ready(i).length,b=el('button','send',n>1?`פתח ב־T3 עם ${n} תשובות`:'פתח ב־T3 עם התשובה');b.onclick=()=>openIt(i);box.append(b)}
+return box}
+function row(i){const li=el('li');li.append(el('p','q'+(i.kind=='blocked'?' stop':''),i.question));
+if(i.recommendation)li.append(el('p','r','המלצה: '+i.recommendation));
+if(i.note)li.append(el('p','r',i.note));if(i.kind!='blocked'){li.append(answerBox(i));if(opened[i.id])li.append(el('p','done',opened[i.id]==2?'נפתח ב־T3 עם בקשה להסבר. נשאר ללחוץ Enter.':'נפתח ב־T3 עם התשובה בתיבת הכתיבה. נשאר לקרוא וללחוץ Enter.'))}const f=el('div','f'),p=i.thread.project&&i.thread.project!='No project'?i.thread.project+' · ':'';
+const go=el('button','go',p+i.thread.title);go.title='פתח את השיחה ב־T3';go.onclick=act(()=>post('/open',{thread:i.thread.id}));f.append(go,el('span','s',age(i.at)));
+if(i.kind!='blocked')for(const[a,t]of[['later','מחר'],['done','טופל']]){const b=el('button','s',t);b.onclick=act(()=>mark(i,a));f.append(b)}
+li.append(f);if(i.also_in.length)li.append(el('p','also','מוזכר גם ב: '+i.also_in.map(t=>t.title).join(', ')));return li}
+function gone(i){const li=el('li');li.append(el('p','q',i.question),el('p','r',(i.by=='owner'?'ענית: ':i.by=='agent'?'הסוכן דיווח: ':'')+(i.quote?`"${i.quote}"`:i.why||'')));const f=el('div','f'),go=el('button','go',i.thread.title);go.onclick=act(()=>post('/open',{thread:i.thread.id}));
+const b=el('button','s','החזר לרשימה');b.onclick=act(async()=>{await post('/mark',{id:i.id,action:'restore'});await load()});f.append(go,el('span','s',age(i.closed_at)),b);li.append(f);return li}
+const closing=`תסגור את השיחה הזו: t3_thread_organize עם action settle.
+
+לפני זה תוודא שלא נשארו בה שאלה פתוחה, עבודה שרצה או בדיקה עתידית. אם נשאר משהו, אל תסגור ותכתוב לי מה.`;
+function over(i){const id=i.thread.id,li=el('li');li.append(el('p','q',i.thread.title),el('p','r',`הסוכן כתב: "${i.quote}"`));if(opened[id])li.append(el('p','done','נפתח ב־T3 עם בקשת הסגירה. נשאר ללחוץ Enter.'));
+const f=el('div','f'),b=(c,t,h,fn)=>{const x=el('button',c,t);x.title=h;x.onclick=act(fn);return x};
+f.append(b('go','סגור','פותח את השיחה עם בקשת סגירה מוכנה. רק אתה שולח.',async()=>{await post('/open',{thread:id,answer:closing});opened[id]=1;draw(true)}),el('span','s',age(i.at)),b('s','פתח','פתח את השיחה ב־T3',()=>post('/open',{thread:id})),b('s','השאר פתוחה','לא להציע שוב לסגור את השיחה הזו',async()=>{await post('/keep',{thread:id});await load()}));li.append(f);return li}
+async function load(){let d;try{const r=await fetch('/api');d=await r.json();if(!r.ok)throw Error(d.error)}catch(e){$('err').textContent=e instanceof TypeError?'הכלי לא פועל. פתח אותו שוב מקיצור הדרך.':e.message;return}
+$('err').textContent=d.error?'הבדיקה האחרונה נכשלה, ולכן הרשימה עלולה להיות לא מעודכנת: '+d.error:'';
+$('info').textContent='מתעדכן חי'+(d.busy?' · סריקת AI רצה…':d.scanned_at?' · סריקת AI אחרונה '+age(d.scanned_at):'');
+$('refresh').disabled=d.busy;const n=d.items.filter(i=>['urgent','decision'].includes(group(i))).length;
+$('h').textContent=n?n==1?'החלטה אחת מחכה לך':`${n} מחכות לך`:'אין החלטות פתוחות';document.title=(n?`(${n}) `:'')+'מחכה לך';
+items=d.items;removed=d.removed||[];finished=d.finished||[];const key=JSON.stringify([d.items,removed,finished])+(Date.now()/6e4|0);if(key==last)return;if(document.activeElement?.tagName=='TEXTAREA')return;last=key;draw()}
+function draw(focus){const d={items},a=focus&&document.activeElement?.id;
+const box=$('list'),was={};for(const e of box.querySelectorAll('details'))was[e.id]=e.open;box.replaceChildren();for(const[k,t,open]of SECTIONS){const x=d.items.filter(i=>group(i)==k);if(!x.length)continue;const u=el('ul'),s=el('details');s.id='s-'+k;s.open=was[s.id]??open;u.append(...x.map(row));s.append(el('summary','',`${t} (${x.length})`),u);box.append(s)}if(finished.length){const u=el('ul'),s=el('details');s.id='s-finished';s.open=was[s.id]??true;u.append(...finished.map(over));s.append(el('summary','',`שיחות שסיימו, אפשר לסגור (${finished.length})`),u);box.append(s)}if(removed.length){const u=el('ul'),s=el('details');s.id='s-removed';s.open=was[s.id]??false;u.append(...removed.map(gone));s.append(el('summary','',`הוסר אוטומטית (${removed.length})`),u);box.append(s)}if(a)document.getElementById(a)?.focus()}
+$('refresh').onclick=act(async()=>{await post('/refresh');setTimeout(load,300)});load();setInterval(load,5000);
+</script></body></html>

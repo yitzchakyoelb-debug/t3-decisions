@@ -1,0 +1,6 @@
+# Personal data: never commit
+state.json
+state.tmp
+eval_private.json
+backup/
+__pycache__/
