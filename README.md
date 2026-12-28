@@ -89,3 +89,11 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -Remove
 - הרשימה שלך נשמרת ב־`state.json` ולא עולה ל־git.
 
 </div>
+
+<div dir="rtl">
+
+## רישיון
+
+[MIT](LICENSE): מותר להשתמש, לשנות ולהפיץ, בלי אחריות.
+
+</div>
