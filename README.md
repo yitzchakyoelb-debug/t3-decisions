@@ -39,24 +39,28 @@ powershell -ExecutionPolicy Bypass -File "$HOME\.t3\projects\decisions\install.p
 
 ## הכפתור בסרגל של T3
 
-ב־T3 אין מערכת תוספים. הכפתור הוא Project script: לחיצה עליו מפעילה את הכלי אם הוא סגור, ופותחת את הרשימה ליד השיחה. ההגדרה היא לכל פרויקט בנפרד, ולכן פרויקט חדש צריך אותה שוב.
+ב־T3 אין מערכת תוספים. הכפתור הוא Project script: לחיצה עליו מפעילה את הכלי אם הוא סגור, ופותחת את הרשימה ליד השיחה. מגדירים אותו פעם אחת כברירת מחדל, וגם פרויקטים חדשים מקבלים אותו לבד.
 
 **הדרך הקצרה:** לשלוח את זה לסוכן באחת השיחות ב־T3, עם הפקודה שההתקנה הדפיסה:
 
 </div>
 
 ```text
-Add a project script to every active T3 project with t3_project_update.
-The scripts field replaces the whole list, so read each project first and keep its existing scripts.
+Add this button to "defaultProjectScripts" (a list) in ~/.t3/userdata/settings.json.
+Back the file up first, keep everything else in it, and replace it in one step.
 { "id": "decisions", "name": "מחכה לך", "icon": "play", "runOnWorktreeCreate": false,
   "previewUrl": "http://127.0.0.1:47391/", "autoOpenPreview": true,
   "command": "<the command that install.ps1 printed>" }
-Then read the projects again and confirm that nothing else changed.
+A project with its own scripts ignores the default. For each of those, add the button with
+t3_project_update. The scripts field replaces the whole list, so keep the existing scripts.
+Then list the projects and confirm that all of them have the button and nothing else changed.
 ```
 
 <div dir="rtl">
 
-**ידנית:** בפרטי השיחה בוחרים Add project script, וממלאים שם, פקודה, כתובת תצוגה `http://127.0.0.1:47391/` ופתיחה אוטומטית של התצוגה.
+פרויקט שיש לו כפתורים משלו לא מקבל את ברירת המחדל. אם מוסיפים לפרויקט כפתור אחר, צריך להוסיף לו גם את הכפתור הזה.
+
+**ידנית, לפרויקט אחד:** בפרטי השיחה בוחרים Add project script, וממלאים שם, פקודה, כתובת תצוגה `http://127.0.0.1:47391/` ופתיחה אוטומטית של התצוגה.
 
 ## הסרה
 
@@ -68,7 +72,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -Remove
 
 <div dir="rtl">
 
-את הכפתור מוחקים בהגדרות הפרויקט.
+את הכפתור מוחקים מ־`defaultProjectScripts` ומהגדרות הפרויקטים שהוסיפו אותו בנפרד.
 
 ## בדיקות
 
