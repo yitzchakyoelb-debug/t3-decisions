@@ -96,6 +96,13 @@ for name, a, b in (("something left", {**FIN, "left": ["בדיקה מחר"]}, SA
     s = S.load(); s["tidy"] = {}; S.save(s); model(a, b); again(); check(name + ": not suggested", fin(), [])
 S.ask_model = no_model
 check("work to come is refused without a model", [S.finished({"messages": [{"n": 1, "from": "agent", "text": x}]})[0] for x in ("הסתיים. הבדיקה תרוץ מחר.", "מוכן, ועוד לא הותקן.")], [False, False])
+real, builds = S.view, []
+S.view = lambda: (builds.append(1), real())[1]
+for _ in range(20): S.shared_view()
+check("many tabs share one list", len(builds), 1)
+S.save(S.load()); S.shared_view(); check("a change shows at once", len(builds), 2)
+S.shared["until"] = 0; S.shared_view(); check("the list is rebuilt when old", len(builds), 3)
+S.view = real
 from urllib.parse import urlsplit, parse_qs
 runs, plain_links = [], []
 S.T3 = d; (d / "environment-id").write_text("env1"); S.t3_exe = lambda: "T3.exe"

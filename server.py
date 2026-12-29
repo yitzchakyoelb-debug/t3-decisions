@@ -1,10 +1,12 @@
 """Shows what waits for the owner across T3 threads. Reads the T3 database, never writes to it."""
-import hashlib, json, os, re, shutil, sqlite3, subprocess, sys, threading, time, uuid
+import hashlib, json, logging, os, re, shutil, sqlite3, subprocess, sys, threading, time, uuid
 import winreg
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from urllib.parse import quote
+from urllib.error import HTTPError
 from urllib.request import urlopen
 
 import markers
@@ -19,11 +21,16 @@ CHECK_EVERY = 300      # seconds between looks for answered questions; no model 
 CHECK_TRIES = 3
 TIDY_EVERY = 24        # hours between looks for finished threads that agents opened
 TIDY_QUIET = 60        # minutes without a message before a thread can count as finished
+SHARE = 3              # seconds one built list serves every open tab
 FIRST_HUMAN = 3        # first scan starts at the 3rd latest owner message
 ACTIVE = ("queued", "preparing", "starting", "running", "waiting")
 STATE = HERE / "state.json"
 WHEN = ("urgent", "normal", "later", "maybe_answered")
+log = logging.getLogger("t3-decisions")
 lock = threading.RLock()
+view_lock = threading.Lock()
+shared = {"key": None, "until": 0, "list": None}
+saves = 0
 wake = threading.Event()
 status = {"busy": False, "error": None}
 
@@ -39,9 +46,11 @@ def load():
 
 
 def save(s):
+    global saves
     tmp = STATE.with_suffix(".tmp")
     tmp.write_text(json.dumps(s, ensure_ascii=False, indent=1), "utf-8")
     os.replace(tmp, STATE)
+    saves += 1
 
 
 def db():
@@ -425,6 +434,7 @@ def worker():
             status["error"] = None
         except Exception as e:
             status["error"] = str(e)[:300] or type(e).__name__
+            log.warning("check failed: %s", type(e).__name__)      # no thread text in the log
         status["busy"] = False
 
 
@@ -500,6 +510,16 @@ def view():
     removed.sort(key=lambda i: i["closed_at"], reverse=True)
     done = [{"thread": name(t), "at": v["at"], "quote": v["quote"], "why": v["why"]} for t, v in tidied.items() if free.get(t) == v["at"]]
     return {"items": items, "removed": removed, "finished": done, "scanned_at": s["scanned_at"], "busy": status["busy"], "error": status["error"]}
+
+
+def shared_view():
+    """One list for all open tabs. T3 keeps a tab in every thread, and each asks every few seconds.
+    A click in the list or a finished check shows at once."""
+    with view_lock:
+        key = (saves, status["busy"], status["error"])
+        if shared["key"] != key or time.monotonic() > shared["until"]:
+            shared.update(list=view(), key=key, until=time.monotonic() + SHARE)
+        return shared["list"]
 
 
 def t3_exe():
@@ -578,7 +598,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, {"app": "t3-decisions"})
         if self.path == "/api":
             try:
-                return self.reply(200, view())
+                return self.reply(200, shared_view())
             except sqlite3.Error as e:
                 return self.reply(500, {"error": f"אי אפשר לקרוא את הנתונים של T3: {e}"})
         self.reply(404, {})
@@ -616,6 +636,23 @@ def show_window():
         os.startfile(URL)
 
 
+def stuck_check(every=20, tries=3):
+    """Ends the process when the list stops answering. The Windows task then starts it again."""
+    failed = 0
+    while failed < tries:
+        time.sleep(every)
+        try:
+            urlopen(URL + "api", timeout=15).read()
+            failed = 0
+        except HTTPError:      # an error answer is still an answer
+            failed = 0
+        except OSError as e:
+            failed += 1
+            log.warning("no answer from myself (%s of %s): %s", failed, tries, e)
+    log.error("stuck, ending so that Windows starts me again")
+    os._exit(1)
+
+
 def running():
     try:
         return b"t3-decisions" in urlopen(URL + "ping", timeout=1).read()
@@ -623,15 +660,36 @@ def running():
         return False
 
 
-if __name__ == "__main__":
-    window = "--window" in sys.argv
-    if running():
-        if window:
-            show_window()
-        sys.exit()
-    ThreadingHTTPServer.allow_reuse_address = False
-    srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+def main():
+    window, watch = "--window" in sys.argv, "--watch" in sys.argv
+    while True:
+        if not running():
+            try:
+                srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+                break
+            except OSError:    # another copy was faster, or is stuck and about to end
+                pass
+        if not watch:
+            if window:
+                show_window()
+            return
+        time.sleep(5)          # the Windows task waits here and takes over when the other copy stops
+    out = RotatingFileHandler(HERE / "server.log", maxBytes=200_000, backupCount=1, encoding="utf-8")
+    out.setFormatter(logging.Formatter("%(asctime)s [%(process)d] %(message)s"))
+    log.addHandler(out)
+    log.setLevel(logging.INFO)
+    log.info("started%s, claude %s", " by the Windows task" if watch else "", "found" if shutil.which("claude") else "not found")
     threading.Thread(target=worker, daemon=True).start()
+    threading.Thread(target=stuck_check, daemon=True).start()
     if window:
         show_window()
-    srv.serve_forever()
+    try:
+        srv.serve_forever()
+    except BaseException:
+        log.exception("stopped")
+        raise
+
+
+if __name__ == "__main__":
+    ThreadingHTTPServer.allow_reuse_address = False
+    main()

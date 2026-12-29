@@ -1,10 +1,16 @@
-# Starts the tool, now and at every Windows sign-in. Safe to run again. Undo: .\install.ps1 -Remove
+# Installs the tool as a Windows task that keeps it running while you are signed in. Safe to run again. Undo: .\install.ps1 -Remove
 param([switch]$Remove)
 $ErrorActionPreference = 'Stop'
 $server = Join-Path $PSScriptRoot 'server.py'
 $url = 'http://127.0.0.1:47391/'
+$task = 'T3 Decisions'
 $links = 'Startup', 'Desktop' | ForEach-Object { Join-Path ([Environment]::GetFolderPath($_)) 'T3 Decisions.lnk' }
 
+# First the task, or it would start the tool again.
+Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue | ForEach-Object {
+    $_ | Stop-ScheduledTask
+    $_ | Unregister-ScheduledTask -Confirm:$false
+}
 Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" |
     Where-Object { $_.CommandLine -and $_.CommandLine.Contains($server) } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
@@ -22,17 +28,27 @@ $pythonw = Join-Path $base 'pythonw.exe'
 
 $shell = New-Object -ComObject WScript.Shell
 $t3 = Get-ChildItem "$env:LOCALAPPDATA\Programs\t3code\T3 Code*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-foreach ($path in $links) {
+# The task below replaces the sign-in shortcut of older versions.
+$links[0] | Where-Object { Test-Path $_ } | Remove-Item
+foreach ($path in $links[1]) {
     $s = $shell.CreateShortcut($path)
     $s.TargetPath = $pythonw
-    $s.Arguments = "`"$server`"" + $(if ($path -eq $links[1]) { ' --window' })
+    $s.Arguments = "`"$server`"" + ' --window'
     $s.WorkingDirectory = $PSScriptRoot
     if ($t3) { $s.IconLocation = "$($t3.FullName),0" }
     $s.Save()
 }
 
-# Not Start-Process: a child of a T3 terminal or an agent closes together with it.
-$null = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "`"$pythonw`" `"$server`""; CurrentDirectory = $PSScriptRoot }
+# Windows runs the tool, not T3: it survives closing T3, and comes back within a minute if it ever stops.
+# While it runs, the next starts are ignored.
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$null = Register-ScheduledTask -TaskName $task -Description 'Keeps the T3 decisions list running' `
+    -Action (New-ScheduledTaskAction -Execute $pythonw -Argument "`"$server`" --watch" -WorkingDirectory $PSScriptRoot) `
+    -Trigger (New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 1)) `
+    -Principal (New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive) `
+    -Settings (New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 5 `
+        -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries)
+Start-ScheduledTask -TaskName $task
 foreach ($i in 1..20) {
     Start-Sleep -Milliseconds 500
     try { $up = (Invoke-RestMethod "${url}ping").app -eq 't3-decisions' } catch { $up = $false }

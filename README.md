@@ -31,7 +31,9 @@ powershell -ExecutionPolicy Bypass -File "$HOME\.t3\projects\decisions\install.p
 
 <div dir="rtl">
 
-ההתקנה מפעילה את הכלי, מוסיפה אותו לכניסה ל־Windows, יוצרת קיצור דרך בשולחן העבודה ומדפיסה את הפקודה לכפתור.
+ההתקנה מפעילה את הכלי דרך משימה מתוזמנת של Windows בשם `T3 Decisions`, יוצרת קיצור דרך בשולחן העבודה ומדפיסה את הפקודה לכפתור.
+
+הכלי לא תלוי ב־T3: אם הוא נופל או נתקע, Windows מפעיל אותו שוב תוך כדקה. מה שקרה נרשם ב־`server.log`.
 
 אחריה מוסיפים את [ההוראות לסוכנים](docs/agent-instructions.md). בלעדיהן הכלי רק מנחש מה מחכה לך.
 
@@ -73,6 +75,8 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -Remove
 | פקודה | מה נבדק |
 |---|---|
 | `python test_tool.py` | כל הלוגיקה, בלי T3 ובלי מודל |
+| `python check_live.py load` | הכלי שרץ עכשיו: העומס כש־60 לשוניות פתוחות |
+| `python check_live.py task` | ש־Windows שומר עליו |
 | `python test_ui_answers.py` | המסך והתשובות, בדפדפן אמיתי. דורש `playwright` |
 | `python test_ui_finished.py` | ההצעות לסגירת שיחות |
 | `python eval_check.py` | המודל האמיתי: האם כבר ענית |

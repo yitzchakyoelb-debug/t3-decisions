@@ -65,7 +65,7 @@ const closing=`תסגור את השיחה הזו: t3_thread_organize עם action
 function over(i){const id=i.thread.id,li=el('li');li.append(el('p','q',i.thread.title),el('p','r',`הסוכן כתב: "${i.quote}"`));if(opened[id])li.append(el('p','done','נפתח ב־T3 עם בקשת הסגירה. נשאר ללחוץ Enter.'));
 const f=el('div','f'),b=(c,t,h,fn)=>{const x=el('button',c,t);x.title=h;x.onclick=act(fn);return x};
 f.append(b('go','סגור','פותח את השיחה עם בקשת סגירה מוכנה. רק אתה שולח.',async()=>{await post('/open',{thread:id,answer:closing});opened[id]=1;draw(true)}),el('span','s',age(i.at)),b('s','פתח','פתח את השיחה ב־T3',()=>post('/open',{thread:id})),b('s','השאר פתוחה','לא להציע שוב לסגור את השיחה הזו',async()=>{await post('/keep',{thread:id});await load()}));li.append(f);return li}
-async function load(){let d;try{const r=await fetch('/api');d=await r.json();if(!r.ok)throw Error(d.error)}catch(e){$('err').textContent=e instanceof TypeError?'הכלי לא פועל. פתח אותו שוב מקיצור הדרך.':e.message;return}
+async function load(){let d;try{const r=await fetch('/api',{signal:AbortSignal.timeout(20000)});d=await r.json();if(!r.ok)throw Error(d.error)}catch(e){$('err').textContent=e instanceof TypeError||e.name=='TimeoutError'?'הכלי לא עונה. הוא אמור לחזור לבד תוך כדקה.':e.message;return}
 $('err').textContent=d.error?'הבדיקה האחרונה נכשלה, ולכן הרשימה עלולה להיות לא מעודכנת: '+d.error:'';
 $('info').textContent='מתעדכן חי'+(d.busy?' · סריקת AI רצה…':d.scanned_at?' · סריקת AI אחרונה '+age(d.scanned_at):'');
 $('refresh').disabled=d.busy;const n=d.items.filter(i=>['urgent','decision'].includes(group(i))).length;
@@ -73,5 +73,5 @@ $('h').textContent=n?n==1?'החלטה אחת מחכה לך':`${n} מחכות ל�
 items=d.items;removed=d.removed||[];finished=d.finished||[];const key=JSON.stringify([d.items,removed,finished])+(Date.now()/6e4|0);if(key==last)return;if(document.activeElement?.tagName=='TEXTAREA')return;last=key;draw()}
 function draw(focus){const d={items},a=focus&&document.activeElement?.id;
 const box=$('list'),was={};for(const e of box.querySelectorAll('details'))was[e.id]=e.open;box.replaceChildren();for(const[k,t,open]of SECTIONS){const x=d.items.filter(i=>group(i)==k);if(!x.length)continue;const u=el('ul'),s=el('details');s.id='s-'+k;s.open=was[s.id]??open;u.append(...x.map(row));s.append(el('summary','',`${t} (${x.length})`),u);box.append(s)}if(finished.length){const u=el('ul'),s=el('details');s.id='s-finished';s.open=was[s.id]??true;u.append(...finished.map(over));s.append(el('summary','',`שיחות שסיימו, אפשר לסגור (${finished.length})`),u);box.append(s)}if(removed.length){const u=el('ul'),s=el('details');s.id='s-removed';s.open=was[s.id]??false;u.append(...removed.map(gone));s.append(el('summary','',`הוסר אוטומטית (${removed.length})`),u);box.append(s)}if(a)document.getElementById(a)?.focus()}
-$('refresh').onclick=act(async()=>{await post('/refresh');setTimeout(load,300)});load();setInterval(load,5000);
+$('refresh').onclick=act(async()=>{await post('/refresh');setTimeout(load,300)});(async function live(){await load();setTimeout(live,5000)})();
 </script></body></html>
